@@ -21,7 +21,7 @@ async function fresh(options = {}) {
 }
 async function fixture(page, files = [
   ['keep.txt', 'duplicate-content'], ['sub/copy.txt', 'duplicate-content'], ['different.txt', 'different-content']
-]) {
+], minSize = '0') {
   await page.evaluate(async files => {
     const storage = await navigator.storage.getDirectory();
     const root = await storage.getDirectoryHandle('fixture-' + crypto.randomUUID(), {create:true});
@@ -37,7 +37,7 @@ async function fixture(page, files = [
     window.__testRoot = root;
     window.showDirectoryPicker = async options => { window.__pickerOptions = options; return root; };
   }, files);
-  await page.select('#minSize', '0');
+  await page.select('#minSize', minSize);
   await page.click('#btnDir');
   await page.waitForFunction(() => !document.getElementById('screenResult').hidden);
 }
@@ -201,6 +201,72 @@ test('the user can choose which copy survives and safely remove the rest', async
   await confirmDelete(page);
   assert.deepEqual(await readTree(page),[{path:'sub/b.txt',text:'same'},{path:'unique.txt',text:'unique'}]);
   assert.deepEqual(page.testErrors,[]);
+  await page.close();
+});
+
+test('zero-result scan explains why instead of silently showing 0 B', async () => {
+  const page=await fresh();
+  await fixture(page,[['keep.txt','only'],['sub/copy.txt','different']]);
+  assert.equal(await page.$eval('#wasted',el=>el.textContent),'0 B');
+  assert.equal(await page.$eval('#nFiles',el=>el.textContent),'2');
+  const text=await page.$eval('#emptyResult',el=>el.textContent);
+  assert.match(text,/file yang berhasil dipindai/);
+  assert.match(text,/DCIM|Download/);
+  assert.equal(await page.$eval('#emptyResult',el=>el.hidden),false);
+  await page.close();
+});
+
+test('files skipped by the minimum size are counted and reported', async () => {
+  const page=await fresh();
+  await fixture(page,[['big-a.bin','x'.repeat(1048576+1)],['small-a.txt','tiny'],['small-b.txt','tiny']], '1048576');
+  assert.equal(await page.$eval('#nFiles',el=>el.textContent),'3');
+  assert.equal(await page.$eval('#nGroups',el=>el.textContent),'0');
+  assert.match(await page.$eval('#emptyResult',el=>el.textContent),/minimum/i);
+  assert.match(await page.$eval('#actionStatus',el=>el.textContent),/minimum/i);
+  await page.close();
+});
+
+test('duplicate files inside two selected folders are found', async () => {
+  const page=await fresh();
+  await page.evaluate(async () => {
+    const storage=await navigator.storage.getDirectory();
+    window.__testRoot={
+      async *entries(){
+        for(const name of ['Foto','Download']){
+          const child=await storage.getDirectoryHandle(name,{create:true});
+          yield [name,child];
+        }
+      },
+      name:'two-folders'
+    };
+    const foto=await storage.getDirectoryHandle('Foto',{create:true});
+    const download=await storage.getDirectoryHandle('Download',{create:true});
+    async function put(dir,name,content){
+      const h=await dir.getFileHandle(name,{create:true});
+      const w=await h.createWritable();await w.write(content);await w.close();
+      return h;
+    }
+    const a=await put(foto,'IMG_001.jpg','same-photo');
+    const b=await put(foto,'IMG_002.jpg','same-photo');
+    const c=await put(download,'IMG_001.jpg','same-photo');
+    window.__filesByFolder={Foto:[['IMG_001.jpg',a],['IMG_002.jpg',b]],Download:[['IMG_001.jpg',c]]};
+    window.showDirectoryPicker=async()=>window.__testRoot;
+  });
+  await page.evaluate(() => {
+    const nativeGetFileHandle=FileSystemDirectoryHandle.prototype.getFileHandle;
+    FileSystemDirectoryHandle.prototype.getFileHandle=async function(name){
+      const folder=window.__filesByFolder[this.name];
+      const hit=folder?.find(([n])=>n===name);
+      if(hit) return hit[1];
+      return nativeGetFileHandle.call(this,name);
+    };
+  });
+  await page.click('#btnDir');
+  await page.waitForFunction(()=>!document.getElementById('screenResult').hidden);
+  assert.equal(await page.$eval('#nFiles',el=>el.textContent),'3');
+  assert.equal(await page.$eval('#nGroups',el=>el.textContent),'1');
+  assert.equal(await page.$eval('#nDupes',el=>el.textContent),'2');
+  assert.match(await page.$eval('#wasted',el=>el.textContent),/B/);
   await page.close();
 });
 

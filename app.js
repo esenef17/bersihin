@@ -78,31 +78,48 @@
   }
   async function collectFromHandle(handle){
     state.busy=true; state.issues=new Set(); showScan("Membaca daftar file…","");
-    const out=[]; let count=0;
+    const out=[]; let count=0, skippedMin=0;
     async function walk(dir,prefix){
-      for await (const [name,entry] of dir.entries()){
+      const entries=[];
+      try { for await (const e of dir.entries()) entries.push(e); }
+      catch(e){ state.issues.add((prefix||dir.name)+" (folder tidak bisa dibaca)"); return; }
+      for(const [name,entry] of entries){
         if(entry.kind==="directory"){
           if(name.startsWith(".")||["node_modules","cache","_cache"].includes(name.toLowerCase())) continue;
           try { await walk(entry,prefix+name+"/"); } catch(_) { state.issues.add(prefix+name+"/"); }
         } else if(entry.kind==="file"){
+          count++;
           try{
             const f=await entry.getFile();
-            if(f.size>=Number(els.min.value)) out.push({file:f,path:prefix+name,handle:entry,parent:dir});
-            if(++count%300===0) showScan("Membaca daftar file…",`${count} file ditemukan`);
-          }catch(_){ state.issues.add(prefix+name); }
+            if(f.size===0) state.issues.add(prefix+name+" (0 B dilewati)");
+            else if(f.size>=Number(els.min.value)) out.push({file:f,path:prefix+name,handle:entry,parent:dir});
+            else { skippedMin++; state.issues.add(prefix+name+" (di bawah batas minimum)"); }
+            if(count%300===0) showScan("Membaca daftar file…",`${count} entri ditemukan`);
+          }catch(e){
+            state.issues.add(prefix+name+(e?.name?` (tidak bisa dibaca: ${e.name})`:" (tidak bisa dibaca)"));
+          }
         }
       }
     }
     try{ await walk(handle,""); }catch(e){ state.issues.add(handle.name+"/"); }
     state.files=out; state.busy=false;
+    state.readCount=count;
+    if(skippedMin>1) state.issues.add(`${skippedMin} file di bawah batas minimum. Pilih \"semua ukuran\" lalu pindai lagi bila perlu.`);
     await analyze();
   }
   function pickFiles(){ if(!state.busy) $("filePicker").click(); }
   async function useFileList(input){
     if(state.busy || !input.files.length) return;
     const min=Number(els.min.value);
-    state.files=[...input.files].filter(f=>f.size>=min).map(f=>({file:f,path:f.webkitRelativePath||f.name}));
+    const chosen=[...input.files];
+    state.files=chosen.filter(f=>f.size>0 && f.size>=min).map(f=>({file:f,path:f.webkitRelativePath||f.name}));
     state.mode="files"; state.handle=null; state.issues=new Set();
+    const emptyFiles=chosen.filter(f=>f.size===0).length;
+    if(!chosen.length) state.issues.add("Tidak ada file yang dipilih.");
+    else if(emptyFiles) state.issues.add(`${emptyFiles} file berukuran 0 B dilewati (file kosong tidak bisa jadi bukti duplikat).`);
+    if(!state.files.length && min>0) state.issues.add(`${chosen.length} file dipilih, tetapi semua di bawah batas minimum. Pilih \"semua ukuran\" lalu pindai lagi.`);
+    else if(state.files.length<chosen.length-emptyFiles) state.issues.add(`${chosen.length-emptyFiles-state.files.length} file dilewati karena di bawah batas minimum.`);
+    state.readCount=chosen.length;
     $("capabilityNote").textContent="Mode hanya pindai: pilihan ini tidak memberi izin hapus. Simpan daftar lalu hapus manual lewat aplikasi File di HP.";
     await analyze();
   }
@@ -161,16 +178,26 @@
   // ---- render ----
   function render(){
     step(3); els.scan.hidden=true; els.result.hidden=false;
+    const scanned=state.readCount??state.files.length;
     const wasted=state.groups.reduce((s,g)=>s+g[0].file.size*(g.length-1),0);
     const dupes=state.groups.reduce((s,g)=>s+g.length-1,0);
     els.wasted.textContent=human(wasted);
-    els.nFiles.textContent=state.files.length;
+    els.nFiles.textContent=scanned;
     els.nGroups.textContent=state.groups.length;
     els.nDupes.textContent=dupes;
     els.empty.hidden=state.groups.length>0;
     els.groups.hidden=state.groups.length===0;
+    if(state.issues.size){
+      const list=[...state.issues].map(escapeHtml).join(", ");
+      els.empty.innerHTML=`Tidak ada duplikat identik dalam ${scanned} file yang berhasil dipindai.<br><span class="empty-detail">Perlu diperiksa: ${list}</span>`;
+    } else {
+      els.empty.innerHTML=`Tidak ada duplikat identik dalam ${scanned} file yang berhasil dipindai. Coba folder lain yang biasanya punya salinan, misalnya DCIM atau Download.`;
+    }
     $("actionStatus").hidden=!state.issues.size;
-    if(state.issues.size) $("actionStatus").textContent=`${state.issues.size} file/folder tidak bisa dibaca. Hasil belum lengkap; coba folder lain atau periksa izin.`;
+    if(state.issues.size){
+      const list=[...state.issues].map(escapeHtml).join(", ");
+      $("actionStatus").innerHTML=`${state.issues.size} file/folder perlu diperiksa. Hasil belum lengkap; coba folder lain atau periksa izin.<br><span class="empty-detail">${list}</span>`;
+    }
     drawGroups();
     updateFoot();
   }
@@ -298,7 +325,7 @@
     state.groups=state.groups.map(g=>g.filter(r=>!gone.has(r))).filter(g=>g.length>1);
     step(3); els.scan.hidden=true; els.result.hidden=false;
     render();
-    const message=`${ok} file terhapus${failed?`; ${failed} dilewati. ${targets.find(r=>r.error)?.error||"Cek izin folder."}`:". Satu salinan tiap grup tetap disimpan."}`;
+    const message=`${ok} file terhapus${failed?`; ${failed} dilewati. ${targets.find(r=>r.error)?.error||"Cek izin folder."}`:""}`;
     $("actionStatus").textContent=message;
     $("actionStatus").hidden=false;
     toast(`${ok} file terhapus${failed?`, ${failed} dilewati`:""}`);
