@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbfbf9">
+<meta name="description" content="Cari file duplikat di perangkat sendiri. Pilih folder, cek salinan, lalu konfirmasi penghapusan. Tanpa upload dan tanpa akun.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<title>Bersihin — pembersih file duplikat</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></div>
+    <div><h1>Bersihin</h1><p class="sub">Cari file dobel. Simpan yang penting. Tanpa upload.</p></div>
+  </header>
+
+  <div class="rail" id="rail"><span class="on"></span><span></span><span></span></div>
+  <div class="step-label" id="stepLabel">Langkah 1 dari 3 · Pilih folder</div>
+
+  <p class="notice" id="capabilityNote" role="status"></p>
+  <input id="filePicker" type="file" multiple hidden>
+  <input id="folderPicker" type="file" webkitdirectory multiple hidden>
+  <section id="screenPick">
+    <div class="pick">
+      <h2>Pilih folder yang mau dicek</h2>
+      <p>Misalnya folder <b>DCIM</b>, <b>Download</b>, atau folder proyek video lo. Semua proses terjadi di HP sendiri.</p>
+      <button class="primary" id="btnDir">
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        Pilih folder
+      </button>
+      <div class="tristate" id="fallback" hidden>
+        <small>Alternatif: pilih beberapa file sekaligus. Mode ini hanya bisa memindai, bukan menghapus.</small>
+        <button id="btnFiles">Pilih banyak file</button>
+      </div>
+      <div class="mini">Ukuran minimum: <select id="minSize" aria-label="Ukuran minimum file" style="min-height:44px;padding:0 8px;border:1px solid var(--line-strong);border-radius:6px;background:#fff;color:inherit;font:inherit">
+        <option value="0" selected>semua ukuran</option><option value="1048576">≥ 1 MB</option>
+        <option value="5242880">≥ 5 MB</option><option value="10485760">≥ 10 MB</option>
+      </select></div>
+    </div>
+  </section>
+
+  <section id="screenScan" hidden>
+    <div class="status show" id="statusBox">
+      <div class="spin"></div>
+      <div style="flex:1"><b id="statusTitle">Membaca daftar file…</b><br><span id="statusDetail">0 file</span>
+        <div class="bar"><i id="bar"></i></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screenResult" hidden>
+    <div class="summary show">
+      <div class="big num" id="wasted">0 MB</div>
+      <div style="font-size:13px;color:var(--muted);margin-top:4px">bisa dibersihkan</div>
+      <div class="stats">
+        <div><b class="num" id="nFiles">0</b> file dipindai</div>
+        <div><b class="num" id="nGroups">0</b> grup duplikat</div>
+        <div><b class="num" id="nDupes">0</b> file dobel</div>
+      </div>
+    </div>
+
+    <div class="controls show">
+      <input type="search" id="search" placeholder="Cari nama atau path file…" aria-label="Cari file">
+      <select id="sort" aria-label="Urutkan">
+        <option value="size">Potensi hemat</option><option value="count">Paling banyak dobel</option>
+      </select>
+    </div>
+
+    <p id="actionStatus" class="notice" role="status" hidden></p>
+    <div class="actions">
+      <button id="btnExport">Simpan daftar</button>
+      <button id="btnReset">Pindai lagi</button>
+    </div>
+    <p class="hint" id="selectionHint">Buka grup lalu centang file yang mau dihapus. Satu salinan selalu disimpan.</p>
+    <div id="groups" class="show"></div>
+    <div class="empty" id="emptyResult" hidden>Tidak ada duplikat identik dalam file yang berhasil dipindai.</div>
+  </section>
+  <p class="privacy">Yang dicari: isi file identik, bukan foto yang sekadar mirip. Salinan di folder berbeda bisa tetap dibutuhkan aplikasi. Cek dulu sebelum hapus; penghapusan permanen.</p>
+  <noscript>Aplikasi ini perlu JavaScript untuk membandingkan file secara lokal.</noscript>
+</div>
+
+<div class="foot" id="foot"><div class="inner">
+  <button class="danger" id="btnDelete"><span id="deleteLabel">Hapus 0 file</span></button>
+</div></div>
+
+<div class="modal" id="modal"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <h3 id="modalTitle">Yakin hapus?</h3>
+  <p id="modalDesc"></p>
+  <div class="warn"><b>Permanen.</b> File yang dihapus nggak masuk ke Tempat Sampah / Recycle Bin dan nggak bisa dikembalikan. Cek lagi centangnya.</div>
+  <div class="two"><button id="btnCancel">Batal</button><button class="danger" id="btnConfirm" style="width:auto">Ya, hapus</button></div>
+</div></div>
+<div id="toast" role="status"></div>
+
+<script src="./app.js" defer></script>
+</body>
+</html>

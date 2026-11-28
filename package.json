@@ -1,0 +1,9 @@
+{
+  "name":"bersihin",
+  "version":"1.0.0",
+  "private":true,
+  "description":"Local-first duplicate file cleaner for supported browsers",
+  "scripts":{"test":"node tests/browser.cjs"},
+  "devDependencies":{"puppeteer-core":"25.18.1"},
+  "engines":{"node":">=22"}
+}
